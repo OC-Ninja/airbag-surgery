@@ -89,6 +89,7 @@ export interface ControlPlaneSnapshot {
   proxyMode: 'enforce' | 'shadow';
   githubConnected: boolean;
   openaiConnected: boolean;
+  publicDemoReadonlyPolicy?: boolean;
   policySummary: {
     defaultAction: string;
     safeToAutoShim: string[];
@@ -147,6 +148,7 @@ export async function createControlPlaneServer(options?: {
   persistencePath?: string;
   auditLogPath?: string;
   adminToken?: string;
+  publicDemoReadonlyPolicy?: boolean;
   githubWebhookSecret?: string;
   adminRateLimitMax?: number;
 }): Promise<ControlPlaneHandle> {
@@ -159,6 +161,8 @@ export async function createControlPlaneServer(options?: {
   });
   const rawAdminToken = options?.adminToken ?? process.env.AIRBAG_ADMIN_TOKEN;
   const adminToken = typeof rawAdminToken === 'string' && rawAdminToken.trim().length > 0 ? rawAdminToken.trim() : undefined;
+  const readonlyPolicy =
+    (options?.publicDemoReadonlyPolicy ?? process.env.PUBLIC_DEMO_READONLY_POLICY === 'true') && !adminToken;
   const deniedAuditLimiter = new SlidingWindowRateLimiter({ maxRequests: 1, windowMs: 10_000, maxKeys: 500 });
   const webhookLimiter = new SlidingWindowRateLimiter({ maxRequests: 60, windowMs: 60_000, maxKeys: 500 });
   const recordDeniedAudit = (actor: string, action: string, target: string, reason: string) => {
@@ -373,6 +377,7 @@ export async function createControlPlaneServer(options?: {
       proxyMode: proxy.getMode(),
       githubConnected: Boolean(githubCfg),
       openaiConnected: Boolean(openaiCfg),
+      publicDemoReadonlyPolicy: readonlyPolicy,
       policySummary: {
         defaultAction: policy.default_action,
         safeToAutoShim: epPolicy.safe_to_auto_shim,
@@ -565,6 +570,15 @@ export async function createControlPlaneServer(options?: {
 
   app.put('/api/policy', async (req, reply) => {
     if (!requireAdmin(req, reply)) return reply;
+    if (readonlyPolicy) {
+      recordDeniedAudit(req.ip ?? 'local', 'policy_updated', 'airbag.policy.yaml', 'demo_policy_locked');
+      return reply.code(403).send({
+        error: {
+          code: 'DEMO_POLICY_LOCKED',
+          message: 'Policy editing is locked on the shared public demo.',
+        },
+      });
+    }
     const parsed = z.object({ yaml: z.string().min(1).max(65_536) }).safeParse(req.body ?? {});
     if (!parsed.success) {
       return reply.code(422).send({ error: { code: 'VALIDATION_ERROR', message: 'yaml string required (max 64KB)' } });

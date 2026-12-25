@@ -107,15 +107,22 @@ export function OpsPanel({ snapshot, busy, onPromoteRule }: OpsPanelProps) {
           <button
             type="button"
             className="btn-secondary"
-            disabled={busy}
+            disabled={busy || Boolean(snapshot.publicDemoReadonlyPolicy)}
+            title={snapshot.publicDemoReadonlyPolicy ? 'Policy editing is locked on the shared public demo.' : undefined}
             onClick={() => void handleSavePolicy()}
           >
-            Validate &amp; Apply Policy
+            {snapshot.publicDemoReadonlyPolicy ? 'Policy Locked (Demo)' : 'Validate & Apply Policy'}
           </button>
         </div>
+        {snapshot.publicDemoReadonlyPolicy && (
+          <div style={{ fontSize: 12, color: '#fbbf24' }}>
+            Shared demo mode: policy editing is read-only unless <code>AIRBAG_ADMIN_TOKEN</code> is configured.
+          </div>
+        )}
         <textarea
           id="policy-yaml-editor"
           value={policyYaml}
+          readOnly={Boolean(snapshot.publicDemoReadonlyPolicy)}
           onChange={(e) => {
             setPolicyYaml(e.target.value);
             setPolicyDirty(true);

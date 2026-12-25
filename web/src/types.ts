@@ -77,6 +77,7 @@ export interface ControlPlaneSnapshot {
   proxyMode: 'enforce' | 'shadow';
   githubConnected: boolean;
   openaiConnected: boolean;
+  publicDemoReadonlyPolicy?: boolean;
   policySummary: {
     defaultAction: string;
     safeToAutoShim: string[];
