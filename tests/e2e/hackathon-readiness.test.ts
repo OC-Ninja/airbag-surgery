@@ -84,4 +84,43 @@ describe('Hackathon Readiness Fixes', () => {
     expect(renderYaml).toContain('healthCheckPath: /api/health');
     expect(renderYaml).toContain('PUBLIC_DEMO_READONLY_POLICY');
   });
+
+  it('Task 3a: POST /api/demo/reset restores ACT_0_BASELINE and clears dirty lastResponse/issues/rules', async () => {
+    const cp = await startServer();
+
+    await fetch(`${cp.url}/api/vendor/mode`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'v2_semantic' }),
+    });
+    const blockedRes = await fetch(`${cp.url}/api/checkout/pay`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount: 49.99, currency: 'USD', callerVersion: 'v1' }),
+    });
+    expect(blockedRes.status).toBe(422);
+
+    const resetRes = await fetch(`${cp.url}/api/demo/reset`, { method: 'POST' });
+    expect(resetRes.status).toBe(200);
+    const snap = (await resetRes.json()) as {
+      act: string;
+      lastResponse: unknown;
+      activeRules: unknown[];
+      issues: unknown[];
+      pullRequests: unknown[];
+    };
+    expect(snap.act).toBe('ACT_0_BASELINE');
+    expect(snap.lastResponse).toBeNull();
+    expect(snap.activeRules).toHaveLength(0);
+    expect(snap.issues).toHaveLength(0);
+    expect(snap.pullRequests).toHaveLength(0);
+  });
+
+  it('Task 3b: App.tsx exposes top-bar Reset Demo, 1-click Guided Demo, and LOCAL WORKTREE · ZERO SECRETS badge', () => {
+    const appSource = readFileSync(resolve(process.cwd(), 'web/src/App.tsx'), 'utf8');
+    expect(appSource).toContain('LOCAL WORKTREE · ZERO SECRETS');
+    expect(appSource).not.toContain('LOCAL PREVIEW · 0 DOCKER');
+    expect(appSource).toContain('Reset Demo');
+    expect(appSource).toContain('Run 4-Act Demo');
+  });
 });

@@ -28,6 +28,7 @@ export function App() {
   const [snapshot, setSnapshot] = useState<ControlPlaneSnapshot | null>(null);
   const [tab, setTab] = useState<'console' | 'surgery' | 'ops'>('console');
   const [busy, setBusy] = useState(false);
+  const [demoStep, setDemoStep] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -59,6 +60,37 @@ export function App() {
     }
   };
 
+  const runGuidedDemo = () =>
+    void runAction(async () => {
+      try {
+        setTab('console');
+        setDemoStep('Resetting to Act 0…');
+        await api.resetDemo();
+        await api.setProxyMode('enforce');
+        setDemoStep('Act 0: USD + JPY baseline…');
+        await api.pay({ amount: 49.99, currency: 'USD', callerVersion: 'v1' });
+        await api.pay({ amount: 7500, currency: 'JPY', callerVersion: 'v1' });
+        setDemoStep('Act 1: Healing structural drift (0 LLM)…');
+        await api.setMode('v2_structural');
+        await api.pay({ amount: 49.99, currency: 'USD', callerVersion: 'v1' });
+        await api.pay({ amount: 49.99, currency: 'USD', callerVersion: 'v2' });
+        setDemoStep('Act 2: Blocking 100× bug (HTTP 422)…');
+        await api.setMode('v2_semantic');
+        await api.pay({ amount: 49.99, currency: 'USD', callerVersion: 'v1' });
+        await api.pay({ amount: 49.99, currency: 'USD', callerVersion: 'v1' });
+        setDemoStep('Act 3: Opening Surgery PR #1…');
+        await api.setMode('v2_structural');
+        await api.runPr1();
+        setDemoStep('Act 3: 14d drain → Merging PR #2…');
+        const drain = await api.runDrain({ v1Count: 0, v2Count: 240, drainDays: 14 });
+        if (drain.pr2) {
+          await api.mergePr2(drain.pr2.prId);
+        }
+      } finally {
+        setDemoStep(null);
+      }
+    });
+
   if (!snapshot) {
     return (
       <div className="app-shell">
@@ -86,6 +118,7 @@ export function App() {
             type="button"
             className={`pill ${snapshot.proxyMode === 'shadow' ? 'pill-amber' : 'pill-green'}`}
             style={{ cursor: 'pointer' }}
+            disabled={busy}
             aria-pressed={snapshot.proxyMode === 'shadow'}
             title="Toggle between enforce mode (live shims & blocks) and shadow mode (observe only)"
             onClick={() =>
@@ -95,8 +128,29 @@ export function App() {
             {snapshot.proxyMode === 'shadow' ? 'SHADOW · OBSERVE ONLY' : 'ENFORCE MODE'}
           </button>
           <span className="pill pill-blue">
-            {snapshot.githubConnected ? 'GITHUB CONNECTED' : 'LOCAL PREVIEW · 0 DOCKER'}
+            {snapshot.githubConnected ? 'GITHUB CONNECTED' : 'LOCAL WORKTREE · ZERO SECRETS'}
           </span>
+          <button
+            type="button"
+            className="pill pill-btn pill-btn-accent"
+            disabled={busy}
+            title="Run the full Act 0 → Act 1 → Act 2 → Act 3 Surgery walkthrough automatically"
+            onClick={runGuidedDemo}
+          >
+            {demoStep ?? 'Run 4-Act Demo'}
+          </button>
+          <button
+            type="button"
+            className="pill pill-btn"
+            disabled={busy}
+            title="Reset shared demo state back to clean Act 0 baseline"
+            onClick={() => {
+              setDemoStep(null);
+              void runAction(() => api.resetDemo());
+            }}
+          >
+            Reset Demo
+          </button>
         </div>
 
         <nav className="tab-bar" role="tablist" aria-label="View switch">
