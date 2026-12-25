@@ -70,4 +70,18 @@ describe('Hackathon Readiness Fixes', () => {
     const body = (await authPut.json()) as { updated: boolean };
     expect(body.updated).toBe(true);
   });
+
+  it('Task 2: Dockerfile installs git, initializes main HEAD with demo-checkout, and configures node permissions for Act 3 worktrees', () => {
+    const dockerfile = readFileSync(resolve(process.cwd(), 'Dockerfile'), 'utf8');
+    expect(dockerfile).toContain('apt-get install -y --no-install-recommends git');
+    expect(dockerfile).toContain('git init -b main /app');
+    expect(dockerfile).toContain('safe.directory');
+    expect(dockerfile).toContain('demo-checkout airbag.policy.yaml package.json tsconfig.json');
+    expect(dockerfile).toContain('chown -R node:node /app/.git /app/.airbag-state /app/.airbag-worktrees /app/shims');
+
+    const renderYaml = readFileSync(resolve(process.cwd(), 'render.yaml'), 'utf8');
+    expect(renderYaml).toContain('runtime: docker');
+    expect(renderYaml).toContain('healthCheckPath: /api/health');
+    expect(renderYaml).toContain('PUBLIC_DEMO_READONLY_POLICY');
+  });
 });

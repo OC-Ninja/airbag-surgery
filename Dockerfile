@@ -11,10 +11,13 @@ COPY web ./web
 COPY demo-checkout ./demo-checkout
 RUN npm run build
 
-# Stage 2: Non-root runtime image (read-only rootfs friendly; proxy + control-plane mode)
-# Note: For in-container Surgery PR generation, install `git` and mount writable `.git` + `.airbag-worktrees`.
+# Stage 2: Non-root runtime image with git worktree support for Act 3 Surgery PRs
 FROM node:22-slim AS runtime
 WORKDIR /app
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends git \
+  && rm -rf /var/lib/apt/lists/*
 
 ENV NODE_ENV=production \
     HOME=/tmp \
@@ -22,13 +25,21 @@ ENV NODE_ENV=production \
     PORT=3100
 
 COPY --from=builder /app/package.json /app/package-lock.json ./
+COPY --from=builder /app/tsconfig.json ./tsconfig.json
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/src ./src
 COPY --from=builder /app/demo-checkout ./demo-checkout
 COPY --from=builder /app/airbag.policy.yaml ./airbag.policy.yaml
 
-RUN mkdir -p /app/.airbag-state /app/shims && chown -R node:node /app/.airbag-state /app/shims
+RUN mkdir -p /app/.airbag-state /app/.airbag-worktrees /app/shims \
+  && git init -b main /app \
+  && git -C /app config user.email "airbag-demo@local" \
+  && git -C /app config user.name "Airbag Demo" \
+  && git -C /app add demo-checkout airbag.policy.yaml package.json tsconfig.json \
+  && git -C /app commit -m "init demo snapshot" \
+  && git config --system --add safe.directory /app \
+  && chown -R node:node /app/.git /app/.airbag-state /app/.airbag-worktrees /app/shims /app/demo-checkout
 
 USER node
 EXPOSE 3100

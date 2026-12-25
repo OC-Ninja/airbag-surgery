@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: airbag-surgery-demo
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: "3100"
+      - key: PUBLIC_DEMO_READONLY_POLICY
+        value: "true"
