@@ -90,6 +90,7 @@ export interface ControlPlaneSnapshot {
   githubConnected: boolean;
   openaiConnected: boolean;
   publicDemoReadonlyPolicy?: boolean;
+  adminAuthRequired?: boolean;
   policySummary: {
     defaultAction: string;
     safeToAutoShim: string[];
@@ -149,6 +150,7 @@ export async function createControlPlaneServer(options?: {
   auditLogPath?: string;
   adminToken?: string;
   publicDemoReadonlyPolicy?: boolean;
+  trustProxy?: boolean | string | string[];
   githubWebhookSecret?: string;
   adminRateLimitMax?: number;
 }): Promise<ControlPlaneHandle> {
@@ -162,7 +164,16 @@ export async function createControlPlaneServer(options?: {
   const rawAdminToken = options?.adminToken ?? process.env.AIRBAG_ADMIN_TOKEN;
   const adminToken = typeof rawAdminToken === 'string' && rawAdminToken.trim().length > 0 ? rawAdminToken.trim() : undefined;
   const readonlyPolicy =
-    (options?.publicDemoReadonlyPolicy ?? process.env.PUBLIC_DEMO_READONLY_POLICY === 'true') && !adminToken;
+    (options?.publicDemoReadonlyPolicy ?? process.env.PUBLIC_DEMO_READONLY_POLICY?.trim().toLowerCase() === 'true') &&
+    !adminToken;
+  const envTrustProxy = process.env.TRUST_PROXY?.trim();
+  const parsedTrustProxy: boolean | string | string[] =
+    options?.trustProxy ??
+    (envTrustProxy === 'true'
+      ? true
+      : envTrustProxy === 'false' || !envTrustProxy
+        ? false
+        : envTrustProxy);
   const deniedAuditLimiter = new SlidingWindowRateLimiter({ maxRequests: 1, windowMs: 10_000, maxKeys: 500 });
   const webhookLimiter = new SlidingWindowRateLimiter({ maxRequests: 60, windowMs: 60_000, maxKeys: 500 });
   const recordDeniedAudit = (actor: string, action: string, target: string, reason: string) => {
@@ -378,6 +389,7 @@ export async function createControlPlaneServer(options?: {
       githubConnected: Boolean(githubCfg),
       openaiConnected: Boolean(openaiCfg),
       publicDemoReadonlyPolicy: readonlyPolicy,
+      adminAuthRequired: Boolean(adminToken),
       policySummary: {
         defaultAction: policy.default_action,
         safeToAutoShim: epPolicy.safe_to_auto_shim,
@@ -427,7 +439,7 @@ export async function createControlPlaneServer(options?: {
     }
   };
 
-  const app = Fastify({ logger: false });
+  const app = Fastify({ logger: false, trustProxy: parsedTrustProxy });
 
   // Security headers & correlation IDs on every response
   app.addHook('onSend', async (req, reply) => {

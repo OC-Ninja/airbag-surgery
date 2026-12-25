@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { ChaosPanel } from './components/ChaosPanel';
 import { CheckoutPanel } from './components/CheckoutPanel';
@@ -30,6 +30,8 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [demoStep, setDemoStep] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const inFlightRef = useRef(false);
+  const lastSseAtRef = useRef(0);
 
   useEffect(() => {
     void api.getState().then(setSnapshot).catch((e) => setError(String(e)));
@@ -37,55 +39,78 @@ export function App() {
     const es = new EventSource('/api/events');
     es.addEventListener('state', (ev) => {
       try {
+        lastSseAtRef.current = Date.now();
         setSnapshot(JSON.parse((ev as MessageEvent<string>).data) as ControlPlaneSnapshot);
       } catch {
         // Ignore malformed frame
       }
     });
+    es.onerror = () => {
+      if (es.readyState === EventSource.CLOSED) {
+        setError('Live SSE stream disconnected; refresh or click Reset Demo.');
+      }
+    };
     return () => {
       es.close();
     };
   }, []);
 
   const runAction = async (fn: () => Promise<unknown>) => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setError(null);
     setBusy(true);
     try {
+      const startedAt = Date.now();
       await fn();
-      setSnapshot(await api.getState());
+      const latest = await api.getState();
+      if (lastSseAtRef.current <= startedAt) {
+        setSnapshot(latest);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      inFlightRef.current = false;
       setBusy(false);
     }
   };
 
   const runGuidedDemo = () =>
     void runAction(async () => {
+      let currentStep = 'Resetting to Act 0';
       try {
         setTab('console');
-        setDemoStep('Resetting to Act 0…');
+        setDemoStep(`${currentStep}…`);
         await api.resetDemo();
         await api.setProxyMode('enforce');
-        setDemoStep('Act 0: USD + JPY baseline…');
+        currentStep = 'Act 0: USD + JPY baseline';
+        setDemoStep(`${currentStep}…`);
         await api.pay({ amount: 49.99, currency: 'USD', callerVersion: 'v1' });
         await api.pay({ amount: 7500, currency: 'JPY', callerVersion: 'v1' });
-        setDemoStep('Act 1: Healing structural drift (0 LLM)…');
+        currentStep = 'Act 1: Healing structural drift (0 LLM)';
+        setDemoStep(`${currentStep}…`);
         await api.setMode('v2_structural');
         await api.pay({ amount: 49.99, currency: 'USD', callerVersion: 'v1' });
         await api.pay({ amount: 49.99, currency: 'USD', callerVersion: 'v2' });
-        setDemoStep('Act 2: Blocking 100× bug (HTTP 422)…');
+        currentStep = 'Act 2: Blocking 100× bug (HTTP 422)';
+        setDemoStep(`${currentStep}…`);
         await api.setMode('v2_semantic');
         await api.pay({ amount: 49.99, currency: 'USD', callerVersion: 'v1' });
         await api.pay({ amount: 49.99, currency: 'USD', callerVersion: 'v1' });
-        setDemoStep('Act 3: Opening Surgery PR #1…');
+        currentStep = 'Act 3: Opening Surgery PR #1';
+        setDemoStep(`${currentStep}…`);
         await api.setMode('v2_structural');
         await api.runPr1();
-        setDemoStep('Act 3: 14d drain → Merging PR #2…');
+        currentStep = 'Act 3: 14d drain → Merging PR #2';
+        setDemoStep(`${currentStep}…`);
         const drain = await api.runDrain({ v1Count: 0, v2Count: 240, drainDays: 14 });
-        if (drain.pr2) {
-          await api.mergePr2(drain.pr2.prId);
+        if (!drain.pr2) {
+          throw new Error(drain.drainCheck.reason || 'PR #2 was not generated after drain check.');
         }
+        await api.mergePr2(drain.pr2.prId);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new Error(`${currentStep} failed: ${msg}`);
       } finally {
         setDemoStep(null);
       }

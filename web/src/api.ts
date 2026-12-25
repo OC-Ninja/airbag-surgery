@@ -1,26 +1,42 @@
 import type { ControlPlaneSnapshot, PullRequestRecord, VendorMode } from './types';
 
+async function readJsonResponse<T>(res: Response, allow422 = false): Promise<T> {
+  const text = await res.text();
+  let parsed: (T & { error?: { message?: string } }) | null = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text) as T & { error?: { message?: string } };
+    } catch {
+      parsed = null;
+    }
+  }
+  if (!res.ok && !(allow422 && res.status === 422)) {
+    const snippet = text.replace(/\s+/g, ' ').trim().slice(0, 140);
+    throw new Error(parsed?.error?.message ?? (snippet || `Request failed (${res.status})`));
+  }
+  if (parsed === null) {
+    throw new Error(`Expected JSON response (${res.status})`);
+  }
+  return parsed;
+}
+
 async function postJson<T>(url: string, body: unknown = {}, allow422 = false): Promise<T> {
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  const data = (await res.json()) as T & { error?: { message?: string } };
-  if (!res.ok && !(allow422 && res.status === 422)) {
-    throw new Error(data.error?.message ?? `Request failed (${res.status})`);
-  }
-  return data;
+  return readJsonResponse<T>(res, allow422);
 }
 
 export const api = {
   getState: async (): Promise<ControlPlaneSnapshot> => {
     const res = await fetch('/api/state');
-    return (await res.json()) as ControlPlaneSnapshot;
+    return readJsonResponse<ControlPlaneSnapshot>(res);
   },
   pay: (opts: { amount?: number; currency?: 'USD' | 'JPY'; callerVersion?: 'v1' | 'v2' }) =>
     postJson('/api/checkout/pay', opts, true),
-  burst: (opts: { count: number; currency: 'USD' | 'JPY'; callerVersion?: 'v1' | 'v2' }) =>
+  burst: (opts: { count: number; currency?: 'USD' | 'JPY'; callerVersion?: 'v1' | 'v2' }) =>
     postJson<{ sent: number; succeeded: number; shimmed: number; blocked: number; llmCallsUsed: number }>(
       '/api/traffic/burst',
       opts
@@ -39,8 +55,7 @@ export const api = {
   promoteShadowRule: (endpoint: string) => postJson<{ promoted: boolean }>('/api/shadow/promote', { endpoint }),
   getPolicy: async (): Promise<{ yaml: string }> => {
     const res = await fetch('/api/policy');
-    if (!res.ok) throw new Error(`Policy fetch failed (${res.status})`);
-    return (await res.json()) as { yaml: string };
+    return readJsonResponse<{ yaml: string }>(res);
   },
   updatePolicy: async (yaml: string): Promise<{ updated: boolean }> => {
     const res = await fetch('/api/policy', {
@@ -48,8 +63,7 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ yaml }),
     });
-    const data = (await res.json()) as { updated?: boolean; error?: { message?: string } };
-    if (!res.ok) throw new Error(data.error?.message ?? `Policy update failed (${res.status})`);
+    const data = await readJsonResponse<{ updated?: boolean }>(res);
     return { updated: Boolean(data.updated) };
   },
   getAuditLog: async (): Promise<{
@@ -65,18 +79,6 @@ export const api = {
     }>;
   }> => {
     const res = await fetch('/api/audit');
-    if (!res.ok) throw new Error(`Audit log fetch failed (${res.status})`);
-    return (await res.json()) as {
-      integrity: { valid: boolean; checkedCount: number; brokenAtSeq?: number; reason?: string };
-      entries: Array<{
-        seq: number;
-        timestamp: string;
-        actor: string;
-        action: string;
-        target: string;
-        outcome: string;
-        hash: string;
-      }>;
-    };
+    return readJsonResponse(res);
   },
 };

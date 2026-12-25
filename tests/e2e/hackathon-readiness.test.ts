@@ -123,4 +123,56 @@ describe('Hackathon Readiness Fixes', () => {
     expect(appSource).toContain('Reset Demo');
     expect(appSource).toContain('Run 4-Act Demo');
   });
+
+  it('Review Fix #1: trusts X-Forwarded-For from trusted proxy subnets so Render reverse proxy does not collapse all judges into one rate-limit bucket', async () => {
+    const cp = await startServer({ trustProxy: 'loopback,uniquelocal', adminRateLimitMax: 2 });
+
+    const r1 = await fetch(`${cp.url}/api/vendor/mode`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.10' },
+      body: JSON.stringify({ mode: 'v1' }),
+    });
+    const r2 = await fetch(`${cp.url}/api/vendor/mode`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.10' },
+      body: JSON.stringify({ mode: 'v1' }),
+    });
+    const r3SameIp = await fetch(`${cp.url}/api/vendor/mode`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.10' },
+      body: JSON.stringify({ mode: 'v1' }),
+    });
+    const rOtherIp = await fetch(`${cp.url}/api/vendor/mode`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.11' },
+      body: JSON.stringify({ mode: 'v1' }),
+    });
+
+    expect(r1.status).toBe(200);
+    expect(r2.status).toBe(200);
+    expect(r3SameIp.status).toBe(429);
+    expect(rOtherIp.status).toBe(200);
+  });
+
+  it('Review Fix #4: exposes adminAuthRequired in /api/state when adminToken is set and OpsPanel respects it', async () => {
+    const cp = await startServer({ adminToken: 'secret-admin-token-123' });
+    const stateRes = await fetch(`${cp.url}/api/state`);
+    const state = (await stateRes.json()) as { adminAuthRequired?: boolean };
+    expect(state.adminAuthRequired).toBe(true);
+
+    const opsSource = readFileSync(resolve(process.cwd(), 'web/src/components/OpsPanel.tsx'), 'utf8');
+    expect(opsSource).toContain('adminAuthRequired');
+  });
+
+  it('Review Fix #2 & #3: api.ts handles non-JSON/error HTTP responses and App.tsx guards concurrent actions synchronously', () => {
+    const apiSource = readFileSync(resolve(process.cwd(), 'web/src/api.ts'), 'utf8');
+    expect(apiSource).toContain('readJsonResponse<ControlPlaneSnapshot>(res)');
+    expect(apiSource).toContain('if (!res.ok');
+    expect(apiSource).toContain('res.text()');
+
+    const appSource = readFileSync(resolve(process.cwd(), 'web/src/App.tsx'), 'utf8');
+    expect(appSource).toContain('useRef');
+    expect(appSource).toContain('inFlightRef');
+    expect(appSource).toContain('!drain.pr2');
+  });
 });

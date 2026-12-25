@@ -14,7 +14,7 @@ Track these three public pricing pages on `competitor.kitbreeze.com` to frame th
 | **Speakeasy** (`speakeasy.com/pricing`) | Free (`$0`, 1 SDK up to 50 methods); Pay-as-you-go usage meters (`$0.35/1M` tokens session storage, `$0.99/1M` risk scan, `$20/GiB` MCP egress); Custom Enterprise | Requires OpenAPI specs & SDK regeneration cycles; does **not** absorb unannounced runtime JSON drift or block HTTP-200 100× semantic money bugs at the proxy |
 | **Kong Konnect** (`konghq.com/pricing`) | 30-day free trial; Plus from `$25/mo` serverless / `~$200/mo` hybrid / `~$500/mo` dedicated (`1M` reqs included, `~$200/1M` overage); Enterprise (`$30k+/yr`) | Heavy API gateway platform requiring custom plugin code; has no zero-OpenAPI cohort learner, deterministic 6-op shim synthesizer, or two-phase PR retirement |
 
-**Your Wedge:** Zero-OpenAPI runtime protection (`0` LLM calls in the hot path, `p99 = 2.31 ms` across 500 local requests) paired with compiler-verified two-phase PRs that migrate caller TypeScript code and safely delete the temporary shim after a 14-day zero-v1 drain.
+**Your Wedge:** Zero-OpenAPI runtime protection (`0` LLM calls in the hot path, `p99 = 0.97 ms` across 500 local requests) paired with compiler-verified two-phase PRs that migrate caller TypeScript code and safely delete the temporary shim after a 14-day zero-v1 drain.
 
 ---
 
@@ -43,10 +43,10 @@ Track these three public pricing pages on `competitor.kitbreeze.com` to frame th
    - *Security & Observability:* 21-vector SSRF guard, Luhn PAN/PII tokenizer, hash-chained Audit Log, Prometheus `/metrics`, `PostHmacWebhookGuard`, `McpDriftGuard`.
 5. **Slide 5 — Why We Are Different (Moat):**
    - vs. Postman/Optic: runtime healing, not just CI alerts.
-   - vs. AI-wrapper auto-fixers: `0` LLM calls in production hot path (`p50 = 0.39 ms`, `p99 = 2.31 ms`), refuses to guess on financial amounts, and blocks agent shortcuts via the Anti-Gaming Gate.
+   - vs. AI-wrapper auto-fixers: `0` LLM calls in production hot path (`p50 = 0.21 ms`, `p99 = 0.97 ms`), refuses to guess on financial amounts, and blocks agent shortcuts via the Anti-Gaming Gate.
    - vs. API Gateways: zero-OpenAPI baseline learning + automatic PR #2 retirement of temporary shims.
 6. **Slide 6 — Impact, Verification & Vision:**
-   - Verified engineering bar: **30+ test suites (`143` root + `6` consumer tests)**, `0` TS errors, `0` production `npm audit` vulnerabilities, live Render Docker deployment.
+   - Verified engineering bar: **30 root test suites (`146` tests) + `6` consumer tests**, `0` TS errors, `0` production `npm audit` vulnerabilities, live Render Docker deployment.
    - Commercial model: Open-core CLI/proxy + SaaS Control Plane for GitHub/GitLab multi-repo fleet surgery and MCP tool-schema drift protection (`McpDriftGuard`).
 
 ---

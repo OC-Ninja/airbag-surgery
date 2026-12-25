@@ -64,6 +64,7 @@ export function OpsPanel({ snapshot, busy, onPromoteRule }: OpsPanelProps) {
     }
   };
 
+  const policyLocked = Boolean(snapshot.publicDemoReadonlyPolicy || snapshot.adminAuthRequired);
   const staged = snapshot.stagedRules ?? [];
 
   return (
@@ -107,22 +108,34 @@ export function OpsPanel({ snapshot, busy, onPromoteRule }: OpsPanelProps) {
           <button
             type="button"
             className="btn-secondary"
-            disabled={busy || Boolean(snapshot.publicDemoReadonlyPolicy)}
-            title={snapshot.publicDemoReadonlyPolicy ? 'Policy editing is locked on the shared public demo.' : undefined}
+            disabled={busy || policyLocked}
+            title={
+              snapshot.adminAuthRequired
+                ? 'Policy editing requires Bearer AIRBAG_ADMIN_TOKEN via API.'
+                : snapshot.publicDemoReadonlyPolicy
+                  ? 'Policy editing is locked on the shared public demo.'
+                  : undefined
+            }
             onClick={() => void handleSavePolicy()}
           >
-            {snapshot.publicDemoReadonlyPolicy ? 'Policy Locked (Demo)' : 'Validate & Apply Policy'}
+            {snapshot.adminAuthRequired
+              ? 'Admin Token Required'
+              : snapshot.publicDemoReadonlyPolicy
+                ? 'Policy Locked (Demo)'
+                : 'Validate & Apply Policy'}
           </button>
         </div>
-        {snapshot.publicDemoReadonlyPolicy && (
+        {policyLocked && (
           <div style={{ fontSize: 12, color: '#fbbf24' }}>
-            Shared demo mode: policy editing is read-only unless <code>AIRBAG_ADMIN_TOKEN</code> is configured.
+            {snapshot.adminAuthRequired
+              ? 'Protected mode: policy edits require Authorization: Bearer AIRBAG_ADMIN_TOKEN.'
+              : 'Shared demo mode: policy editing is read-only unless AIRBAG_ADMIN_TOKEN is configured.'}
           </div>
         )}
         <textarea
           id="policy-yaml-editor"
           value={policyYaml}
-          readOnly={Boolean(snapshot.publicDemoReadonlyPolicy)}
+          readOnly={policyLocked}
           onChange={(e) => {
             setPolicyYaml(e.target.value);
             setPolicyDirty(true);
