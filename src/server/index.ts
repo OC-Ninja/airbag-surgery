@@ -366,6 +366,7 @@ export async function createControlPlaneServer(options?: {
     else if (seenSemantic100x || lastResponse?.blocked) act = 'ACT_2_SEMANTIC_BLOCKED';
     else if (activeRules.length > 0) act = 'ACT_1_SHIM_ACTIVE';
 
+    const liveEpPolicy = policy.endpoints[ENDPOINT_KEY] ?? epPolicy;
     const refRule = activeRules[0] ?? retiredRules[0]?.rule;
     const drainCheck = refRule
       ? surgery.simulateDrainCheck({
@@ -373,7 +374,7 @@ export async function createControlPlaneServer(options?: {
           v1RequestsSincePr1: drainV1Count,
           v2RequestsSincePr1: drainV2Count,
           drainDaysElapsed: drainDays,
-          requiredDrainDays: epPolicy.drain_gate.zero_v1_days_before_pr2,
+          requiredDrainDays: liveEpPolicy.drain_gate.zero_v1_days_before_pr2,
         })
       : {
           eligibleForPr2: false,
@@ -392,11 +393,11 @@ export async function createControlPlaneServer(options?: {
       adminAuthRequired: Boolean(adminToken),
       policySummary: {
         defaultAction: policy.default_action,
-        safeToAutoShim: epPolicy.safe_to_auto_shim,
-        criticalNeverAutoHeal: epPolicy.critical_never_auto_heal,
-        knownRouteAliases: epPolicy.known_route_aliases,
-        capabilityHeader: epPolicy.drain_gate.capability_header,
-        zeroV1DaysBeforePr2: epPolicy.drain_gate.zero_v1_days_before_pr2,
+        safeToAutoShim: liveEpPolicy.safe_to_auto_shim,
+        criticalNeverAutoHeal: liveEpPolicy.critical_never_auto_heal,
+        knownRouteAliases: liveEpPolicy.known_route_aliases,
+        capabilityHeader: liveEpPolicy.drain_gate.capability_header,
+        zeroV1DaysBeforePr2: liveEpPolicy.drain_gate.zero_v1_days_before_pr2,
       },
       trafficStats: proxy.getTrafficStats(),
       drainState: {
@@ -612,6 +613,7 @@ export async function createControlPlaneServer(options?: {
         outcome: 'allowed',
         details: { version: policy.version, endpoints: Object.keys(policy.endpoints), prevYamlHash, nextYamlHash },
       });
+      persistNow();
       broadcastState();
       return { updated: true, summary: buildSnapshot().policySummary };
     } catch (err) {
@@ -971,7 +973,7 @@ export async function createControlPlaneServer(options?: {
       v1RequestsSincePr1: drainV1Count,
       v2RequestsSincePr1: drainV2Count,
       drainDaysElapsed: drainDays,
-      requiredDrainDays: epPolicy.drain_gate.zero_v1_days_before_pr2,
+      requiredDrainDays: (policy.endpoints[ENDPOINT_KEY] ?? epPolicy).drain_gate.zero_v1_days_before_pr2,
     });
 
     let pr2: PullRequestRecord | undefined;
@@ -1027,6 +1029,7 @@ export async function createControlPlaneServer(options?: {
     detector.reset();
     detector.seedBaseline(ENDPOINT_KEY, makeSeedSamples(), 200);
     proxy.resetAll();
+    proxy.setMode('enforce');
     escalationBot.reset();
     surgery.reset();
     events.length = 0;

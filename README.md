@@ -57,7 +57,9 @@ Copy `.env.example` to `.env` to enable optional integrations (none required to 
 |---|---|
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | Optional offline Surgery patch proposals with bounded source context + 2-retry stderr/anti-gaming loop (falls back deterministically when unset) |
 | `GITHUB_TOKEN`, `GITHUB_OWNER`, `GITHUB_REPO`, `GITHUB_BASE_BRANCH` | Optional free fine-grained PAT (`Contents: RW`, `Pull requests: RW`, `Issues: RW` — **NO** `Workflows`) to open real GitHub Issues, PR #1, and PR #2 |
-| `AIRBAG_ADMIN_TOKEN` | Optional Bearer token protecting mutating admin endpoints (`/api/vendor/mode`, `/api/proxy/mode`, `/api/surgery/*`, `/api/demo/reset`) via constant-time comparison |
+| `AIRBAG_ADMIN_TOKEN` | Optional Bearer token protecting admin endpoints (`/api/vendor/mode`, `/api/proxy/mode`, `/api/surgery/*`, `/api/demo/reset`, `/api/policy`, `/api/audit`, `/api/shadow/*`) via constant-time comparison |
+| `PUBLIC_DEMO_READONLY_POLICY` | Set `true` on shared public demos without `AIRBAG_ADMIN_TOKEN` to lock `PUT /api/policy` (`403 DEMO_POLICY_LOCKED`) |
+| `TRUST_PROXY` | Trusted reverse-proxy subnets (e.g. `loopback,uniquelocal,linklocal,100.64.0.0/10` in [`render.yaml`](./render.yaml)) |
 | `PORT`, `VENDOR_PORT` | Override default ports (`3100` / `4100`) |
 
 ## Observability & SDK
@@ -79,5 +81,7 @@ npm audit --omit=dev   # 0 known vulnerabilities
 
 - Capability map & module specs: [`spec/capability-map.md`](./spec/capability-map.md)
 - Quality bar & floor guard: [`CONSTRAINTS.md`](./CONSTRAINTS.md)
+- Hackathon pitch, Round 1–3 playbook & Q&A: [`docs/HACKATHON-PITCH.md`](./docs/HACKATHON-PITCH.md)
+- Render Docker blueprint: [`render.yaml`](./render.yaml)
 - 10-round QA & hardening report: [`docs/QA-ROUNDS-1-TO-10-REPORT.md`](./docs/QA-ROUNDS-1-TO-10-REPORT.md)
 - CI pipeline: [`.github/workflows/ci.yml`](./.github/workflows/ci.yml)

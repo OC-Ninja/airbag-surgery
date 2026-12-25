@@ -162,7 +162,7 @@ export function App() {
             title="Run the full Act 0 → Act 1 → Act 2 → Act 3 Surgery walkthrough automatically"
             onClick={runGuidedDemo}
           >
-            {demoStep ?? 'Run 4-Act Demo'}
+            {demoStep ? 'Running Demo…' : 'Run 4-Act Demo'}
           </button>
           <button
             type="button"
@@ -209,6 +209,16 @@ export function App() {
         </nav>
       </header>
 
+      {demoStep && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pill pill-blue"
+          style={{ borderRadius: 8, padding: '6px 12px' }}
+        >
+          Guided Demo: {demoStep}
+        </div>
+      )}
       {error && <div className="error-banner" role="alert">{error}</div>}
 
       {tab === 'console' ? (

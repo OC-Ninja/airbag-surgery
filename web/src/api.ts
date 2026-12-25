@@ -1,6 +1,6 @@
-import type { ControlPlaneSnapshot, PullRequestRecord, VendorMode } from './types';
+import type { ControlPlaneSnapshot, PullRequestRecord, VendorMode } from './types.js';
 
-async function readJsonResponse<T>(res: Response, allow422 = false): Promise<T> {
+export async function readJsonResponse<T>(res: Response, allow422 = false): Promise<T> {
   const text = await res.text();
   let parsed: (T & { error?: { message?: string } }) | null = null;
   if (text) {
@@ -11,7 +11,7 @@ async function readJsonResponse<T>(res: Response, allow422 = false): Promise<T> 
     }
   }
   if (!res.ok && !(allow422 && res.status === 422)) {
-    const snippet = text.replace(/\s+/g, ' ').trim().slice(0, 140);
+    const snippet = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
     throw new Error(parsed?.error?.message ?? (snippet || `Request failed (${res.status})`));
   }
   if (parsed === null) {
