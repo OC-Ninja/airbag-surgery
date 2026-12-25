@@ -238,5 +238,10 @@ describe('Hackathon Readiness Fixes', () => {
     expect(appSource).toContain('!drain.pr2');
     expect(appSource).toContain('aria-live="polite"');
     expect(appSource).toContain('Running Demo…');
+
+    const opsSource = readFileSync(resolve(process.cwd(), 'web/src/components/OpsPanel.tsx'), 'utf8');
+    const stylesSource = readFileSync(resolve(process.cwd(), 'web/src/styles.css'), 'utf8');
+    expect(opsSource).toContain('className="ops-grid"');
+    expect(stylesSource).toContain('.ops-grid');
   });
 });

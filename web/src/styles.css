@@ -498,15 +498,22 @@ html, body, #root {
   font-weight: 800;
 }
 
-/* Surgery View */
+/* Surgery View & Ops View */
 .surgery-grid {
   display: grid;
   grid-template-columns: 310px minmax(0, 1fr);
   gap: 12px;
   align-items: start;
 }
+.ops-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
 @media (max-width: 980px) {
   .surgery-grid { grid-template-columns: 1fr; }
+  .ops-grid { grid-template-columns: 1fr; }
 }
 
 .phase-step {

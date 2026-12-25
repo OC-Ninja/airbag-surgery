@@ -68,7 +68,7 @@ export function OpsPanel({ snapshot, busy, onPromoteRule }: OpsPanelProps) {
   const staged = snapshot.stagedRules ?? [];
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(0, 1fr))', gap: 16 }}>
+    <div className="ops-grid">
       <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <h2 style={{ margin: 0, fontSize: 15 }}>Staged Shadow Rules ({staged.length})</h2>
@@ -166,7 +166,7 @@ export function OpsPanel({ snapshot, busy, onPromoteRule }: OpsPanelProps) {
       </section>
 
       <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <h2 style={{ margin: 0, fontSize: 15 }}>Tamper-Evident Audit Log</h2>
           <span className={`pill ${auditError ? 'pill-red' : audit?.integrity.valid ? 'pill-green' : 'pill-red'}`}>
             {auditError
