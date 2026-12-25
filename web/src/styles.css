@@ -170,6 +170,19 @@ html, body, #root {
   }
 }
 
+@media (max-width: 640px) {
+  .kpi-strip {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .compare-grid {
+    grid-template-columns: 1fr;
+  }
+  .tab-bar {
+    width: 100%;
+    overflow-x: auto;
+  }
+}
+
 .card {
   background: var(--panel);
   border: 1px solid var(--border);
