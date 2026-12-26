@@ -174,7 +174,7 @@ describe('Hackathon Readiness Fixes', () => {
     expect(appSource).toContain('LOCAL WORKTREE · ZERO SECRETS');
     expect(appSource).not.toContain('LOCAL PREVIEW · 0 DOCKER');
     expect(appSource).toContain('Reset Demo');
-    expect(appSource).toContain('Run 4-Act Demo');
+    expect(appSource).toContain('Run Guided Demo');
   });
 
   it('Review Fix #1: trusts X-Forwarded-For from trusted proxy subnets so Render reverse proxy does not collapse all judges into one rate-limit bucket', async () => {
