@@ -74,4 +74,10 @@ describe('UI/UX 10-Iteration Redesign Contracts', () => {
     expect(app).not.toContain('Ops &amp; Audit ({snapshot.stagedRules?.length ?? 0})');
     expect(ops).toContain('persists across demo resets');
   });
+
+  it('Iteration 11: ControlPlanePanel displays live shimmed and blocked request counts for business-impact clarity', () => {
+    const cp = readWeb('components/ControlPlanePanel.tsx');
+    expect(cp).toContain('reqs healed');
+    expect(cp).toContain('reqs stopped');
+  });
 });

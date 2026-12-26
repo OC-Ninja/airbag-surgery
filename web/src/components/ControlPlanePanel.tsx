@@ -59,14 +59,22 @@ export function ControlPlanePanel({ snapshot }: Props) {
         <div className="kpi-card">
           <div className="kpi-label">Active Shims</div>
           <div className="kpi-value kpi-blue tabular-nums">{activeRules.length}</div>
-          <div className="kpi-hint">{retiredRules.length > 0 ? `${retiredRules.length} retired` : 'Auto-heals'}</div>
+          <div className="kpi-hint">
+            {retiredRules.length > 0
+              ? `${retiredRules.length} retired`
+              : trafficStats.shimmedRequests > 0
+                ? `${trafficStats.shimmedRequests} reqs healed`
+                : 'Auto-heals'}
+          </div>
         </div>
         <div className="kpi-card">
           <div className="kpi-label">Blocked</div>
           <div className={`kpi-value tabular-nums ${trafficStats.blockedRequests > 0 ? 'kpi-red' : ''}`}>
             {trafficStats.blockedRequests}
           </div>
-          <div className="kpi-hint">Unsafe shifts</div>
+          <div className="kpi-hint">
+            {trafficStats.blockedRequests > 0 ? `${trafficStats.blockedRequests} reqs stopped` : 'Unsafe shifts'}
+          </div>
         </div>
         <div className="kpi-card">
           <div className="kpi-label">Baseline</div>
