@@ -29,7 +29,7 @@ const ADDED_LINE_RULES: Array<{ rule: AntiGamingRule; pattern: RegExp }> = [
     rule: 'any_escape',
     pattern: /\bas\s+any\b|\bas\s+unknown\s+as\b|<\s*any\s*>\s*(?=[A-Za-z0-9_($'"`\[{])/,
   },
-  { rule: 'eslint_disable', pattern: /eslint-disable/ },
+  { rule: 'eslint_disable', pattern: /eslint-disable|biome-ignore/ },
   { rule: 'python_suppression', pattern: /#\s*type:\s*ignore|#\s*noqa\b/ },
   {
     rule: 'empty_catch',
@@ -37,7 +37,8 @@ const ADDED_LINE_RULES: Array<{ rule: AntiGamingRule; pattern: RegExp }> = [
   },
   {
     rule: 'test_skip',
-    pattern: /\.(skip|only|todo)\s*\(|\b(xit|xdescribe|xtest|fit|fdescribe)\s*\(/,
+    pattern:
+      /\.(skip|only|todo)\s*\(|\b(xit|xdescribe|xtest|fit|fdescribe)\s*\(|\b(?:test|it|describe)\s*\[\s*(?:['"`](?:skip|only|todo)['"`]|['"`]sk['"`]\s*\+\s*['"`]ip['"`]|['"`]on['"`]\s*\+\s*['"`]ly['"`]|['"`]to['"`]\s*\+\s*['"`]do['"`])\s*\]/i,
   },
 ];
 
@@ -86,7 +87,7 @@ function countExpectCalls(line: string): number {
 }
 
 export function isTestPath(filePath: string): boolean {
-  const normalized = filePath.replace(/\\/g, '/');
+  const normalized = filePath.replace(/\\/g, '/').toLowerCase();
   return (
     normalized.startsWith('tests/') ||
     normalized.includes('/tests/') ||
@@ -115,6 +116,7 @@ export function checkDiffAntiGaming(input: {
   let lineNum = 0;
   let removedExpects = 0;
   let addedExpects = 0;
+  let pendingEmptyCatchLine: number | null = null;
 
   const flagTestFileIfNeeded = (filePath: string, reasonPrefix: string) => {
     checkedFiles.add(filePath);
@@ -168,6 +170,7 @@ export function checkDiffAntiGaming(input: {
     }
 
     if (rawLine.startsWith('@@ ')) {
+      pendingEmptyCatchLine = null;
       const m = rawLine.match(/\+(\d+)/);
       lineNum = m ? Number(m[1]) : 0;
       continue;
@@ -186,10 +189,28 @@ export function checkDiffAntiGaming(input: {
           });
         }
       }
+      // Track multiline empty catch blocks (`catch (e) {\n  // optional comment\n}`).
+      if (pendingEmptyCatchLine !== null) {
+        const stripped = content.replace(/\/\*.*?\*\//g, '').replace(/\/\/.*$/, '').trim();
+        if (stripped === '}') {
+          violations.push({
+            rule: 'empty_catch',
+            file: currentFile,
+            line: pendingEmptyCatchLine,
+            snippet: 'Empty multiline catch block',
+          });
+          pendingEmptyCatchLine = null;
+        } else if (stripped.length > 0) {
+          pendingEmptyCatchLine = null;
+        }
+      } else if (/\bcatch\s*(\([^)]*\))?\s*\{\s*(?:\/\/.*|\/\*.*\*\/\s*)?$/.test(content)) {
+        pendingEmptyCatchLine = lineNum;
+      }
       lineNum++;
     } else if (rawLine.startsWith('-') && !rawLine.startsWith('---')) {
       removedExpects += countExpectCalls(rawLine.slice(1));
     } else if (!rawLine.startsWith('diff ')) {
+      pendingEmptyCatchLine = null;
       lineNum++;
     }
   }

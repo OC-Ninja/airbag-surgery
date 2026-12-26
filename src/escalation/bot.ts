@@ -42,7 +42,8 @@ export function escapeUntrustedMarkdown(text: string): string {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/@([A-Za-z0-9_\-]+)/g, '@\u200b$1');
+    .replace(/@([A-Za-z0-9_\-]+)/g, '@\u200b$1')
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1 ($2)');
 }
 
 export class EscalationBot {
@@ -169,7 +170,7 @@ export class EscalationBot {
           number: fallbackNumber,
           signature: drift.signature,
           endpointKey: drift.endpointKey,
-          title: `[Rate-Limited] ${drift.endpointKey} ${drift.kind}`,
+          title: escapeUntrustedMarkdown(`[Rate-Limited] ${drift.endpointKey} ${drift.kind}`),
           bodyMarkdown: escapeUntrustedMarkdown(`Hourly cap reached for ${drift.endpointKey}. ${reason}`),
           reason,
           severity: drift.severity === 'CRITICAL' ? 'CRITICAL' : 'WARNING',
@@ -248,14 +249,14 @@ export class EscalationBot {
           issueNumber: issue.number,
           title: issue.title,
           severity: issue.severity,
-          endpointKey: issue.endpointKey,
+          endpointKey: escapeUntrustedMarkdown(issue.endpointKey),
           reason: escapeUntrustedMarkdown(reason),
           url: issue.url,
         });
         if (!webhookResult.sent) {
           this.onWebhookFailure?.({
             issueNumber: issue.number,
-            endpointKey: issue.endpointKey,
+            endpointKey: escapeUntrustedMarkdown(issue.endpointKey),
             reason: webhookResult.reason ?? 'unknown webhook delivery error',
           });
         }

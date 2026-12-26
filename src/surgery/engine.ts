@@ -254,12 +254,15 @@ export class SurgeryEngine {
           throw new Error(`Resolved symlink target escapes ${this.checkoutDir}/src: ${realTarget}`);
         }
       }
-      const original = readFileSync(absPath, 'utf8').replace(/\r\n/g, '\n');
+      const rawOriginal = readFileSync(absPath, 'utf8');
+      const eol = rawOriginal.includes('\r\n') ? '\r\n' : '\n';
+      const original = rawOriginal.replace(/\r\n/g, '\n');
       const anchor = edit.startAnchor.replace(/\r\n/g, '\n');
       if (!original.includes(anchor)) {
         throw new Error(`Anchor not found in ${edit.file} for symbol ${edit.symbol}`);
       }
-      const updated = original.replace(anchor, edit.replacement.replace(/\r\n/g, '\n'));
+      const updatedLf = original.replace(anchor, edit.replacement.replace(/\r\n/g, '\n'));
+      const updated = eol === '\r\n' ? updatedLf.replace(/\n/g, '\r\n') : updatedLf;
       writeFileSync(absPath, updated, 'utf8');
       touched.add(edit.file);
     }

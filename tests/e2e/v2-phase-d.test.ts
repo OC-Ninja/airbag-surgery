@@ -27,6 +27,7 @@ describe('V2 Phase D — Nested Depth-2 Drift, Container Security Files & MCP Dr
       amount: 49.99,
       currency: 'USD',
       customer: { phone: '+1-555-0198', profile: { tier: 'gold', deep: { level: 3 } } },
+      tooDeep: { d1: { d2: { d3: { d4: { d5: { d6: { d7: 1 } } } } } } },
       items: [{ sku: 'A1', qty: 1 }], // arrays must NEVER be flattened
     };
     const v2 = {
@@ -36,6 +37,7 @@ describe('V2 Phase D — Nested Depth-2 Drift, Container Security Files & MCP Dr
       currency: 'USD',
       buyer: { mobile: '+1-555-0198' },
       customer: { profile: { tier: 'gold', deep: { level: 3 } } },
+      tooDeep: { d1: { d2: { d3: { d4: { d5: { d6: { d7: 1 } } } } } } },
       items: [{ sku: 'A1', qty: 1 }],
     };
 
@@ -43,7 +45,8 @@ describe('V2 Phase D — Nested Depth-2 Drift, Container Security Files & MCP Dr
     const cohort = detector.seedBaseline('POST /v1/charge', [v1], 200);
     expect(cohort.leaves['customer.phone']?.format).toBe('e164_phone');
     expect(cohort.leaves['customer.profile.tier']?.type).toBe('string'); // depth 2 flattened
-    expect(cohort.leaves['customer.profile.deep']?.type).toBe('object'); // depth 3 NOT flattened!
+    expect(cohort.leaves['customer.profile.deep.level']?.type).toBe('number'); // depth 3 flattened (MAX_LEAF_DEPTH=6)
+    expect(cohort.leaves['tooDeep.d1.d2.d3.d4.d5.d6']?.type).toBe('object'); // depth 7 NOT flattened!
     expect(cohort.leaves['items']?.type).toBe('array');
 
     const proxy = new AirbagProxy({

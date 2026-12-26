@@ -275,45 +275,33 @@ export async function createControlPlaneServer(options?: {
       onWebhookFailure: (info) => logger.warn('alert_webhook_failed', info),
     });
 
-    const session: DemoSession = {
-      id: sessionId,
-      isDefault,
-      vendor: sessionVendor,
-      ownsVendorServer,
-      detector: det,
-      proxy: null as unknown as AirbagProxy,
-      escalationBot: bot,
-      surgery: null as unknown as SurgeryEngine,
-      events: [],
-      sseClients: new Set<SseClient>(),
-      lastResponse: null,
-      seenTransformHeader: false,
-      seenSemantic100x: false,
-      seenNoRetry: false,
-      drainV1Count: 0,
-      drainV2Count: 0,
-      drainDays: 0,
-      paySeq: 0,
-      escEventSeq: 0,
-      demoGeneration: 0,
-      surgeryInFlight: false,
-      lastAccessAt: Date.now(),
+    const events: ProxyEvent[] = [];
+    const sseClients = new Set<SseClient>();
+    let escEventSeq = 0;
+    let sessionRef: DemoSession | undefined;
+
+    const emitToSession = (evt: ProxyEvent) => {
+      if (sessionRef) {
+        pushSessionEvent(sessionRef, evt);
+        return;
+      }
+      events.push(evt);
+      if (events.length > 150) events.shift();
     };
 
-    const onEvent = (evt: ProxyEvent) => pushSessionEvent(session, evt);
-
-    session.proxy = new AirbagProxy({
+    const sessionProxy = new AirbagProxy({
       policy,
       upstreamBaseUrl: vendor.url,
       detector: det,
       tokenizer: new PiiTokenizer(isDefault ? 'airbag-demo-session' : `airbag-session-${sessionId}`),
       allowLoopbackFromAllowlist: true,
       fetchImpl: isDefault ? undefined : createInjectFetch(sessionVendor, vendor.url),
-      onEvent,
+      onEvent: emitToSession,
       onEscalation: async (drift, reason, deadLetter) => {
         const { issue, deduplicated } = await bot.escalate({ drift, reason, deadLetter });
-        pushSessionEvent(session, {
-          id: `esc_${++session.escEventSeq}`,
+        const seq = sessionRef ? ++sessionRef.escEventSeq : ++escEventSeq;
+        emitToSession({
+          id: `esc_${seq}`,
           timestamp: new Date().toISOString(),
           level: 'BLOCK',
           stage: 'escalation',
@@ -325,13 +313,39 @@ export async function createControlPlaneServer(options?: {
       },
     });
 
-    session.surgery = new SurgeryEngine({
+    const sessionSurgery = new SurgeryEngine({
       repoRoot: ROOT_DIR,
       checkoutDir: 'demo-checkout',
       openai: openaiCfg,
       github: githubCfg,
-      onEvent,
+      onEvent: emitToSession,
     });
+
+    const session: DemoSession = {
+      id: sessionId,
+      isDefault,
+      vendor: sessionVendor,
+      ownsVendorServer,
+      detector: det,
+      proxy: sessionProxy,
+      escalationBot: bot,
+      surgery: sessionSurgery,
+      events,
+      sseClients,
+      lastResponse: null,
+      seenTransformHeader: false,
+      seenSemantic100x: false,
+      seenNoRetry: false,
+      drainV1Count: 0,
+      drainV2Count: 0,
+      drainDays: 0,
+      paySeq: 0,
+      escEventSeq,
+      demoGeneration: 0,
+      surgeryInFlight: false,
+      lastAccessAt: Date.now(),
+    };
+    sessionRef = session;
 
     return session;
   };
@@ -517,13 +531,35 @@ export async function createControlPlaneServer(options?: {
 
   const app = Fastify({ logger: false, trustProxy: parsedTrustProxy });
 
+  const shouldSendHsts = (headers: Record<string, string | string[] | undefined>): boolean => {
+    const rawProto = headers['x-forwarded-proto'];
+    const proto = Array.isArray(rawProto) ? rawProto[0] : rawProto;
+    return process.env.NODE_ENV === 'production' || (typeof proto === 'string' && proto.split(',')[0]?.trim().toLowerCase() === 'https');
+  };
+
+  const getRateLimitKey = (req: {
+    ip?: string;
+    raw?: { socket?: { remoteAddress?: string } };
+  }): string => {
+    // Under unbounded trustProxy=true, pin rate limiting to socket peer IP so spoofed X-Forwarded-For cannot bypass limits.
+    if (parsedTrustProxy === true) {
+      return req.raw?.socket?.remoteAddress ?? req.ip ?? 'local';
+    }
+    return req.ip ?? req.raw?.socket?.remoteAddress ?? 'local';
+  };
+
+  const CSP_HEADER = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:";
+
   // Security headers & correlation IDs on every response
   app.addHook('onSend', async (req, reply) => {
     reply.header('x-request-id', getOrCreateRequestId(req.headers));
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('X-Frame-Options', 'DENY');
     reply.header('Referrer-Policy', 'no-referrer');
-    reply.header('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:");
+    reply.header('Content-Security-Policy', CSP_HEADER);
+    if (shouldSendHsts(req.headers)) {
+      reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
   });
 
   app.addHook('onClose', async () => {
@@ -534,10 +570,10 @@ export async function createControlPlaneServer(options?: {
 
   // Optional constant-time Bearer token auth + bounded sliding-window rate limiter for admin routes.
   const requireAdmin = (
-    req: { ip?: string; headers: Record<string, string | string[] | undefined> },
+    req: { ip?: string; raw?: { socket?: { remoteAddress?: string } }; headers: Record<string, string | string[] | undefined> },
     reply: { code: (s: number) => { header: (k: string, v: string) => { send: (b: unknown) => unknown }; send: (b: unknown) => unknown } }
   ): boolean => {
-    const clientKey = req.ip ?? 'local';
+    const clientKey = getRateLimitKey(req);
     const rl = adminLimiter.check(clientKey);
     if (!rl.allowed) {
       recordDeniedAudit(clientKey, 'admin_rate_limit', 'api', 'rate_limited');
@@ -740,7 +776,7 @@ export async function createControlPlaneServer(options?: {
       done(null, body);
     });
     scoped.post('/webhooks/github', { bodyLimit: 262_144 }, async (req, reply) => {
-      const whRl = webhookLimiter.check(req.ip ?? 'github');
+      const whRl = webhookLimiter.check(getRateLimitKey(req));
       if (!whRl.allowed) {
         return reply
           .code(429)
@@ -805,12 +841,21 @@ export async function createControlPlaneServer(options?: {
   app.get('/api/events', async (req, reply) => {
     const session = resolveSession(req, reply);
     if (!session) return reply;
-    reply.hijack();
-    reply.raw.writeHead(200, {
+    const sseHeaders: Record<string, string> = {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
       Connection: 'keep-alive',
-    });
+      'x-request-id': getOrCreateRequestId(req.headers),
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'no-referrer',
+      'Content-Security-Policy': CSP_HEADER,
+    };
+    if (shouldSendHsts(req.headers)) {
+      sseHeaders['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
+    }
+    reply.hijack();
+    reply.raw.writeHead(200, sseHeaders);
     reply.raw.write(`event: state\ndata: ${JSON.stringify(buildSnapshot(session))}\n\n`);
 
     const client: SseClient = {
@@ -830,15 +875,25 @@ export async function createControlPlaneServer(options?: {
     });
   });
 
+  const JSON_CT_RE = /\bapplication\/(?:[a-z0-9.+-]+\+)?json\b/i;
+
   const PaySchema = z.object({
     amount: z.number().positive().finite().default(49.99),
     currency: z.enum(['USD', 'EUR', 'GBP', 'JPY']).default('USD'),
-    phone: z.string().min(4).max(32).default('+1-555-0198'),
+    phone: z.string().regex(/^\+?[0-9()\s.\-]{4,32}$/, 'Invalid phone format').default('+1-555-0198'),
     callerVersion: z.enum(['v1', 'v2']).default('v1'),
     idempotencyKey: z.string().min(1).optional(),
   });
 
   app.post('/api/checkout/pay', async (req, reply) => {
+    if (adminToken && !requireAdmin(req, reply)) return reply;
+    const rawCt = req.headers['content-type'];
+    const contentType = Array.isArray(rawCt) ? rawCt[0] : rawCt;
+    if (contentType !== undefined && !JSON_CT_RE.test(contentType)) {
+      return reply.code(415).send({
+        error: { code: 'UNSUPPORTED_MEDIA_TYPE', message: 'Content-Type must be application/json' },
+      });
+    }
     const session = resolveSession(req, reply);
     if (!session) return reply;
     const parsed = PaySchema.safeParse(req.body ?? {});
@@ -847,6 +902,7 @@ export async function createControlPlaneServer(options?: {
         error: { code: 'VALIDATION_ERROR', message: 'Invalid checkout request', details: parsed.error.flatten() },
       });
     }
+    const liveEpPolicy = policy.endpoints[ENDPOINT_KEY] ?? epPolicy;
     session.paySeq++;
     const { amount, currency, phone, callerVersion, idempotencyKey } = parsed.data;
     const reqHeaders: Record<string, string> = {
@@ -855,7 +911,7 @@ export async function createControlPlaneServer(options?: {
     };
     const path = callerVersion === 'v2' ? '/v2/payments/charge' : '/v1/charge';
     if (callerVersion === 'v2') {
-      reqHeaders[epPolicy.drain_gate.capability_header] = 'v2';
+      reqHeaders[liveEpPolicy.drain_gate.capability_header] = 'v2';
     }
 
     const res = await session.proxy.forward({
@@ -903,8 +959,10 @@ export async function createControlPlaneServer(options?: {
   });
 
   app.post('/api/traffic/burst', async (req, reply) => {
+    if (adminToken && !requireAdmin(req, reply)) return reply;
     const session = resolveSession(req, reply);
     if (!session) return reply;
+    const liveEpPolicy = policy.endpoints[ENDPOINT_KEY] ?? epPolicy;
     const parsed = z
       .object({
         count: z.number().int().min(1).max(50).default(10),
@@ -928,7 +986,7 @@ export async function createControlPlaneServer(options?: {
         'idempotency-key': `idem_burst_${session.paySeq}_${i}`,
       };
       if (parsed.data.callerVersion === 'v2') {
-        headers[epPolicy.drain_gate.capability_header] = 'v2';
+        headers[liveEpPolicy.drain_gate.capability_header] = 'v2';
       }
       const r = await session.proxy.forward({
         method: 'POST',
@@ -951,6 +1009,7 @@ export async function createControlPlaneServer(options?: {
       }
     }
 
+    persistNow(session);
     broadcastState(session);
     return { sent: parsed.data.count, succeeded, shimmed, blocked, llmCallsUsed: 0 };
   });
@@ -1169,6 +1228,7 @@ export async function createControlPlaneServer(options?: {
       }
     }
 
+    persistNow(session);
     broadcastState(session);
     return { drainCheck, pr2 };
   });
@@ -1248,7 +1308,17 @@ export async function createControlPlaneServer(options?: {
   // Serve built React UI if present; return JSON 404 for unknown /api/* paths
   const distDir = options?.staticDistDir ?? resolve(ROOT_DIR, 'dist/web');
   if (existsSync(distDir)) {
-    await app.register(fastifyStatic, { root: distDir, prefix: '/' });
+    await app.register(fastifyStatic, {
+      root: distDir,
+      prefix: '/',
+      setHeaders: (res, filePath) => {
+        if (/[/\\]assets[/\\]/.test(filePath)) {
+          res.header('Cache-Control', 'public, max-age=31536000, immutable');
+        } else {
+          res.header('Cache-Control', 'public, max-age=0');
+        }
+      },
+    });
     app.setNotFoundHandler((req, reply) => {
       if (req.url.startsWith('/api/')) {
         return reply.code(404).send({
