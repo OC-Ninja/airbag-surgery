@@ -124,18 +124,20 @@ export class PiiTokenizer {
       return { value: `${this.hmacHex(out.toLowerCase(), 8)}@tokenized.invalid`, redacted: true };
     }
 
-    if (isPhoneCandidate(out)) {
-      return { value: this.tokenizePhone(out), redacted: true };
-    }
-
-    // Luhn PAN check (only when key is NOT an ID/sequence field).
+    // Luhn PAN check runs BEFORE phone tokenization so 13-15 digit PANs (e.g. Amex) never leak as phones.
+    // Skip leading '+' E.164 international phone numbers and ID/sequence keys.
     const compactDigits = out.replace(/[\s\-]/g, '');
     if (
       !isIdKeyName(keyName) &&
+      !/^\s*\+/.test(out) &&
       /^\d{13,19}$/.test(compactDigits) &&
       passesLuhn(compactDigits)
     ) {
       return { value: '[REDACTED_PAN]', redacted: true };
+    }
+
+    if (isPhoneCandidate(out)) {
+      return { value: this.tokenizePhone(out), redacted: true };
     }
 
     return { value: out, redacted };

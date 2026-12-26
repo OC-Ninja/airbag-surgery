@@ -438,11 +438,13 @@ export class AirbagProxy {
     let synthesisResult: SynthesisResult | undefined;
 
     // 7. RAW-FIRST tokenization & drift inspection (BEFORE running any active shim!)
+    // Re-read activeRules after async upstream fetch so concurrent drifted requests do not stampede rule synthesis.
+    const currentActiveRule = this.activeRules.get(canonicalKey) ?? null;
     if (upstreamRes.status >= 200 && upstreamRes.status < 300 && isPlainObject(lossless.parsed)) {
       const tokenized = this.tokenizer.tokenizePayload(lossless.parsed).value;
       driftEvents = this.detector.observe(canonicalKey, tokenized, {
         statusCode: upstreamRes.status,
-        routeMovedTo: routeMovedTo ?? activeRule?.route_rewrite?.to_path ?? null,
+        routeMovedTo: routeMovedTo ?? currentActiveRule?.route_rewrite?.to_path ?? null,
       });
 
       // Check for ANY CRITICAL semantic ghost bug immediately
@@ -540,7 +542,7 @@ export class AirbagProxy {
 
       // Handle structural drift when no matching active rule is compiled yet
       const structural = driftEvents.find((e) => e.kind === 'structural_drift' || e.kind === 'route_moved');
-      if (structural && !activeRule) {
+      if (structural && !currentActiveRule) {
         this.pushSample(this.recentV2Samples, canonicalKey, tokenized);
         if (this.mode === 'shadow' && this.stagedShadowRules.has(canonicalKey)) {
           const staged = this.stagedShadowRules.get(canonicalKey)!;
@@ -734,7 +736,7 @@ export class AirbagProxy {
             };
           }
         }
-      } else if (structural && activeRule) {
+      } else if (structural && currentActiveRule) {
         // Keep collecting verified v2 samples matching the active rule
         this.pushSample(this.recentV2Samples, canonicalKey, tokenized);
       }
@@ -1009,6 +1011,7 @@ export class AirbagProxy {
     if (input.verifiedV2Samples) {
       this.verifiedV2Samples.clear();
       for (const [k, arr] of Object.entries(input.verifiedV2Samples)) {
+        if (!Array.isArray(arr)) continue;
         this.verifiedV2Samples.set(k, arr.slice(-20));
       }
     }

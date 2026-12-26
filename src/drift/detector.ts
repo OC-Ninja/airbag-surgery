@@ -32,6 +32,7 @@ interface NumericSeries {
 const MAX_NUMERIC_SERIES_SAMPLES = 500;
 const MAX_LEAF_DEPTH = 2;
 const ERROR_KEYS = ['error', 'errors', 'err', 'failure'] as const;
+const ERROR_STATUS_RE = /^(error|err|failed|failure|declined|rejected|denied|fault|exception|invalid)$/i;
 const PHONE_FORMAT_RE = /^\+?[\d(][\d\-\s()]{6,}\d$/;
 const EMAIL_FORMAT_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d+)?Z?)?$/;
@@ -386,7 +387,13 @@ export class DriftDetector {
     }
     if (meta.statusCode >= 200 && meta.statusCode < 300) {
       for (const candidate of errorCandidates) {
-        const hasSuccessAnchor = successAnchorKeys.some((k) => readDotOrFlatValue(candidate.obj, k) !== undefined);
+        const hasSuccessAnchor = successAnchorKeys.some((k) => {
+          const val = readDotOrFlatValue(candidate.obj, k);
+          if (val === undefined || val === null || val === '' || val === false) return false;
+          if (k === 'status' && typeof val === 'string' && ERROR_STATUS_RE.test(val.trim())) return false;
+          if (k === 'amount' && val === 0) return false;
+          return true;
+        });
         if (hasSuccessAnchor) continue;
         for (const errKey of ERROR_KEYS) {
           if (Object.hasOwn(candidate.obj, errKey) && isTruthyErrorValue(candidate.obj[errKey])) {

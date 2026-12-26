@@ -1,5 +1,31 @@
 import type { ControlPlaneSnapshot, PullRequestRecord, VendorMode } from './types.js';
 
+const SESSION_RE = /^[a-zA-Z0-9_-]{8,64}$/;
+
+export const SESSION_ID: string = (() => {
+  if (typeof window === 'undefined') return 'default';
+  try {
+    const url = new URL(window.location.href);
+    const existing = url.searchParams.get('session');
+    if (existing && SESSION_RE.test(existing)) return existing;
+    const next =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    url.searchParams.set('session', next);
+    window.history.replaceState(null, '', url.toString());
+    return next;
+  } catch {
+    return 'default';
+  }
+})();
+
+function sessionHeaders(extra?: Record<string, string>): Record<string, string> {
+  return SESSION_ID === 'default'
+    ? { ...(extra ?? {}) }
+    : { 'x-airbag-session': SESSION_ID, ...(extra ?? {}) };
+}
+
 export async function readJsonResponse<T>(res: Response, allow422 = false): Promise<T> {
   const text = await res.text();
   let parsed: (T & { error?: { message?: string } }) | null = null;
@@ -23,7 +49,7 @@ export async function readJsonResponse<T>(res: Response, allow422 = false): Prom
 async function postJson<T>(url: string, body: unknown = {}, allow422 = false): Promise<T> {
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: sessionHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(body),
   });
   return readJsonResponse<T>(res, allow422);
@@ -31,7 +57,7 @@ async function postJson<T>(url: string, body: unknown = {}, allow422 = false): P
 
 export const api = {
   getState: async (): Promise<ControlPlaneSnapshot> => {
-    const res = await fetch('/api/state');
+    const res = await fetch('/api/state', { headers: sessionHeaders() });
     return readJsonResponse<ControlPlaneSnapshot>(res);
   },
   pay: (opts: { amount?: number; currency?: 'USD' | 'JPY'; callerVersion?: 'v1' | 'v2' }) =>
@@ -54,13 +80,13 @@ export const api = {
   resetDemo: () => postJson<ControlPlaneSnapshot>('/api/demo/reset'),
   promoteShadowRule: (endpoint: string) => postJson<{ promoted: boolean }>('/api/shadow/promote', { endpoint }),
   getPolicy: async (): Promise<{ yaml: string }> => {
-    const res = await fetch('/api/policy');
+    const res = await fetch('/api/policy', { headers: sessionHeaders() });
     return readJsonResponse<{ yaml: string }>(res);
   },
   updatePolicy: async (yaml: string): Promise<{ updated: boolean }> => {
     const res = await fetch('/api/policy', {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: sessionHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ yaml }),
     });
     const data = await readJsonResponse<{ updated?: boolean }>(res);
@@ -78,7 +104,7 @@ export const api = {
       hash: string;
     }>;
   }> => {
-    const res = await fetch('/api/audit');
+    const res = await fetch('/api/audit', { headers: sessionHeaders() });
     return readJsonResponse(res);
   },
 };

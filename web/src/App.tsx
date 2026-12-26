@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api } from './api';
+import { api, SESSION_ID } from './api';
 import { ChaosPanel } from './components/ChaosPanel';
 import { CheckoutPanel } from './components/CheckoutPanel';
 import { ControlPlanePanel } from './components/ControlPlanePanel';
@@ -37,7 +37,8 @@ export function App() {
   useEffect(() => {
     void api.getState().then(setSnapshot).catch((e) => setError(String(e)));
 
-    const es = new EventSource('/api/events');
+    const esUrl = SESSION_ID === 'default' ? '/api/events' : `/api/events?session=${encodeURIComponent(SESSION_ID)}`;
+    const es = new EventSource(esUrl);
     es.addEventListener('state', (ev) => {
       try {
         lastSseAtRef.current = Date.now();
