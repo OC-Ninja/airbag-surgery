@@ -25,8 +25,10 @@ export function OpsPanel({ snapshot, busy, onPromoteRule }: OpsPanelProps) {
   const [policyYaml, setPolicyYaml] = useState('');
   const [policyDirty, setPolicyDirty] = useState(false);
   const [policyMsg, setPolicyMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [copiedYaml, setCopiedYaml] = useState(false);
   const [audit, setAudit] = useState<AuditSnapshot | null>(null);
   const [auditError, setAuditError] = useState<string | null>(null);
+  const [auditSearch, setAuditSearch] = useState('');
 
   const loadOpsData = (forcePolicy = false) => {
     if (forcePolicy || !policyDirty) {
@@ -64,8 +66,34 @@ export function OpsPanel({ snapshot, busy, onPromoteRule }: OpsPanelProps) {
     }
   };
 
+  const handleCopyYaml = async () => {
+    try {
+      await navigator.clipboard.writeText(policyYaml);
+      setCopiedYaml(true);
+      setTimeout(() => setCopiedYaml(false), 1800);
+    } catch {
+      // Clipboard unavailable in restricted contexts
+    }
+  };
+
+  const handleExportAuditJson = () => {
+    if (!audit) return;
+    const blob = new Blob([JSON.stringify(audit, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'airbag-audit-log.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const policyLocked = Boolean(snapshot.publicDemoReadonlyPolicy || snapshot.adminAuthRequired);
   const staged = snapshot.stagedRules ?? [];
+  const lineCount = policyYaml ? policyYaml.split(/\r?\n/).length : 0;
+  const q = auditSearch.trim().toLowerCase();
+  const entries = (audit?.entries ?? []).filter((e) =>
+    !q ? true : `${e.action} ${e.target} ${e.actor} ${e.outcome} ${e.hash}`.toLowerCase().includes(q)
+  );
 
   return (
     <div className="ops-grid">
@@ -89,10 +117,8 @@ export function OpsPanel({ snapshot, busy, onPromoteRule }: OpsPanelProps) {
         ) : (
           staged.map((rule) => (
             <div key={rule.rule_id} className="plan-box">
-              <div style={{ fontWeight: 600, fontSize: 13 }}>{rule.endpoint} — <code>{rule.rule_id}</code></div>
-              <pre className="code-pre" style={{ margin: '4px 0' }}>
-                {JSON.stringify(rule.response_ops, null, 2)}
-              </pre>
+              <div className="plan-name">{rule.endpoint} — <code>{rule.rule_id}</code></div>
+              <pre className="code-pre">{JSON.stringify(rule.response_ops, null, 2)}</pre>
               <button
                 type="button"
                 className="btn-primary"
@@ -105,38 +131,44 @@ export function OpsPanel({ snapshot, busy, onPromoteRule }: OpsPanelProps) {
           ))
         )}
 
-        <hr style={{ border: 'none', borderTop: '1px solid #232f48', margin: '4px 0' }} />
+        <hr className="card-divider" />
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div className="row-between">
           <div>
-            <label htmlFor="policy-yaml-editor" style={{ fontWeight: 700, fontSize: 14, display: 'block' }}>
+            <label htmlFor="policy-yaml-editor" className="plan-name">
               Live Policy Editor (<code>airbag.policy.yaml</code>)
             </label>
-            <span className="card-sub">Controls which fields Airbag may auto-heal vs. block</span>
+            <div className="card-sub">Controls which fields Airbag may auto-heal vs. block</div>
           </div>
-          <button
-            type="button"
-            className="btn-secondary"
-            disabled={busy || policyLocked}
-            title={
-              snapshot.adminAuthRequired
-                ? 'Policy editing requires Bearer AIRBAG_ADMIN_TOKEN via API.'
+          <div className="controls-group">
+            {policyDirty && <span className="pill pill-amber">Unsaved changes</span>}
+            <button type="button" className="btn-quiet" onClick={() => void handleCopyYaml()}>
+              {copiedYaml ? '✓ Copied' : 'Copy YAML'}
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={busy || policyLocked}
+              title={
+                snapshot.adminAuthRequired
+                  ? 'Policy editing requires Bearer AIRBAG_ADMIN_TOKEN via API.'
+                  : snapshot.publicDemoReadonlyPolicy
+                    ? 'Policy editing is locked on the shared public demo.'
+                    : undefined
+              }
+              onClick={() => void handleSavePolicy()}
+            >
+              {snapshot.adminAuthRequired
+                ? 'Admin Token Required'
                 : snapshot.publicDemoReadonlyPolicy
-                  ? 'Policy editing is locked on the shared public demo.'
-                  : undefined
-            }
-            onClick={() => void handleSavePolicy()}
-          >
-            {snapshot.adminAuthRequired
-              ? 'Admin Token Required'
-              : snapshot.publicDemoReadonlyPolicy
-                ? 'Policy Locked (Demo)'
-                : 'Validate & Apply Policy'}
-          </button>
+                  ? 'Policy Locked (Demo)'
+                  : 'Validate & Apply Policy'}
+            </button>
+          </div>
         </div>
 
         {policyLocked && (
-          <div style={{ fontSize: 12.5, color: '#ffb95f' }}>
+          <div className="policy-warn-note">
             {snapshot.adminAuthRequired
               ? 'Protected mode: policy edits require Authorization: Bearer AIRBAG_ADMIN_TOKEN.'
               : 'Shared demo mode: policy editing is read-only unless AIRBAG_ADMIN_TOKEN is configured.'}
@@ -145,91 +177,104 @@ export function OpsPanel({ snapshot, busy, onPromoteRule }: OpsPanelProps) {
 
         <textarea
           id="policy-yaml-editor"
+          className="policy-editor"
           value={policyYaml}
           readOnly={policyLocked}
           onChange={(e) => {
             setPolicyYaml(e.target.value);
             setPolicyDirty(true);
           }}
-          rows={18}
+          rows={17}
           spellCheck={false}
-          style={{
-            width: '100%',
-            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-            fontSize: 12,
-            background: '#090f1b',
-            color: '#dfe2f0',
-            border: '1px solid #334155',
-            borderRadius: 8,
-            padding: 10,
-            boxSizing: 'border-box',
-          }}
         />
-        {policyMsg && (
-          <div
-            role="status"
-            aria-live="polite"
-            style={{ fontSize: 13, fontWeight: 600, color: policyMsg.ok ? '#4edea3' : '#ff8a80' }}
-          >
-            {policyMsg.text}
-          </div>
-        )}
+        <div className="row-between">
+          <span className="mono tabular-nums card-sub">{lineCount} lines · {policyYaml.length} chars</span>
+          {policyMsg && (
+            <span role="status" aria-live="polite" className={policyMsg.ok ? 'policy-status-ok' : 'policy-status-err'}>
+              {policyMsg.text}
+            </span>
+          )}
+        </div>
       </section>
 
       <section className="card">
-        <div className="card-header" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <div className="card-header" style={{ flexWrap: 'wrap' }}>
           <div>
             <div className="step-kicker">Compliance &amp; Integrity</div>
             <h2 className="card-heading">Tamper-Evident Audit Log</h2>
             <p className="card-sub">SHA-256 hash chain persists across demo resets for full accountability</p>
           </div>
-          <span className={`pill ${auditError ? 'pill-red' : audit?.integrity.valid ? 'pill-green' : 'pill-red'}`}>
-            {auditError
-              ? 'ERROR'
-              : audit
-                ? audit.integrity.valid
-                  ? `CHAIN VERIFIED (${audit.integrity.checkedCount})`
-                  : 'CHAIN TAMPERED'
-                : 'LOADING'}
-          </span>
+          <div className="controls-group">
+            <span className={`pill ${auditError ? 'pill-red' : audit?.integrity.valid ? 'pill-green' : 'pill-red'}`}>
+              {auditError
+                ? 'ERROR'
+                : audit
+                  ? audit.integrity.valid
+                    ? `CHAIN VERIFIED (${audit.integrity.checkedCount})`
+                    : 'CHAIN TAMPERED'
+                  : 'LOADING'}
+            </span>
+          </div>
+        </div>
+
+        <div className="row-between">
+          <input
+            type="search"
+            className="input-ctrl"
+            style={{ flex: 1, minWidth: 160 }}
+            aria-label="Search audit log"
+            placeholder="Filter by action, target, actor, outcome…"
+            value={auditSearch}
+            onChange={(e) => setAuditSearch(e.target.value)}
+          />
+          <div className="controls-group">
+            <button type="button" className="btn-quiet" onClick={() => loadOpsData(false)}>
+              Refresh
+            </button>
+            <button type="button" className="btn-quiet" disabled={!audit} onClick={handleExportAuditJson}>
+              Export JSON
+            </button>
+          </div>
         </div>
 
         {auditError && (
-          <div role="alert" style={{ fontSize: 13, color: '#ff8a80', fontWeight: 600 }}>
-            {auditError}
-          </div>
+          <div role="alert" className="policy-status-err">{auditError}</div>
         )}
 
-        <div style={{ overflowX: 'auto', maxHeight: 540, overflowY: 'auto' }}>
+        <div className="audit-scroll">
           <table className="audit-table" aria-label="Audit log entries">
             <thead>
-              <tr style={{ textAlign: 'left', borderBottom: '1px solid #2b3448', color: '#a4b0cc' }}>
-                <th scope="col" style={{ padding: '6px 6px' }}>#</th>
-                <th scope="col" style={{ padding: '6px 6px' }}>Action</th>
-                <th scope="col" style={{ padding: '6px 6px' }}>Target</th>
-                <th scope="col" style={{ padding: '6px 6px' }}>Outcome</th>
-                <th scope="col" style={{ padding: '6px 6px' }}>Hash</th>
+              <tr>
+                <th scope="col">#</th>
+                <th scope="col">Time</th>
+                <th scope="col">Action</th>
+                <th scope="col">Target</th>
+                <th scope="col">Actor</th>
+                <th scope="col">Outcome</th>
+                <th scope="col">Hash</th>
               </tr>
             </thead>
             <tbody>
-              {(audit?.entries ?? []).length === 0 ? (
+              {entries.length === 0 ? (
                 <tr>
-                  <td colSpan={5} style={{ padding: 12, color: '#a4b0cc' }}>
-                    No audit entries recorded yet. Mode switches, policy edits, shadow promotions, and PR #2 merges appear here.
+                  <td colSpan={7} className="card-sub">
+                    {auditSearch
+                      ? 'No audit entries match your search.'
+                      : 'No audit entries recorded yet. Mode switches, policy edits, shadow promotions, and PR #2 merges appear here.'}
                   </td>
                 </tr>
               ) : (
-                (audit?.entries ?? []).map((e) => (
-                  <tr key={e.seq} style={{ borderBottom: '1px solid #1c253b' }}>
-                    <td className="tabular-nums" style={{ padding: '6px 6px' }}>{e.seq}</td>
-                    <td style={{ padding: '6px 6px' }}><code>{e.action}</code></td>
-                    <td style={{ padding: '6px 6px', overflowWrap: 'anywhere' }}>{e.target}</td>
-                    <td style={{ padding: '6px 6px', color: e.outcome === 'allowed' ? '#4edea3' : '#ff8a80' }}>
-                      {e.outcome}
+                entries.map((e) => (
+                  <tr key={e.seq}>
+                    <td className="tabular-nums">{e.seq}</td>
+                    <td className="tabular-nums mono audit-time">{e.timestamp.slice(11, 19)}</td>
+                    <td><code>{e.action}</code></td>
+                    <td className="audit-target">{e.target}</td>
+                    <td className="mono">{e.actor}</td>
+                    <td className={e.outcome === 'allowed' ? 'audit-outcome-ok' : 'audit-outcome-err'}>
+                      {e.outcome === 'allowed' ? '✓ allowed' : `× ${e.outcome}`}
                     </td>
-                    <td className="tabular-nums" style={{ padding: '6px 6px', fontFamily: 'monospace', color: '#a4b0cc' }}>
-                      {e.hash.slice(0, 10)}
-                    </td>
+                    <td className="tabular-nums audit-hash">{e.hash.slice(0, 10)}</td>
                   </tr>
                 ))
               )}

@@ -9,10 +9,34 @@ interface Props {
   onOpenSurgeryTab: () => void;
 }
 
-const PRIMARY_MODES: Array<{ mode: VendorMode; name: string; desc: string; tone: 'green' | 'amber' | 'red' }> = [
-  { mode: 'v1', name: 'Act 0 · Healthy Baseline (v1)', desc: 'Normal flat JSON ($49.99 USD) — baseline passes', tone: 'green' },
-  { mode: 'v2_structural', name: 'Act 1 · Structural Break (v2)', desc: 'Endpoint moved, wrapped data{}, user_phone renamed', tone: 'amber' },
-  { mode: 'v2_semantic', name: 'Act 2 · Silent 100× Bug (v2.1)', desc: 'Returns HTTP 200 with 4999 cents instead of 49.99', tone: 'red' },
+const PRIMARY_MODES: Array<{
+  mode: VendorMode;
+  name: string;
+  desc: string;
+  hint: string;
+  tone: 'green' | 'amber' | 'red';
+}> = [
+  {
+    mode: 'v1',
+    name: 'Act 0 · Healthy Baseline (v1)',
+    desc: 'Normal flat JSON ($49.99 USD) — baseline passes',
+    hint: 'Send a payment to confirm normal traffic flows untouched with 0 shims.',
+    tone: 'green',
+  },
+  {
+    mode: 'v2_structural',
+    name: 'Act 1 · Structural Break (v2)',
+    desc: 'Endpoint moved, wrapped data{}, user_phone renamed',
+    hint: 'Click Pay $49.99 in Step 1 to watch Airbag synthesize a 6-op DSL shim in <1 ms.',
+    tone: 'amber',
+  },
+  {
+    mode: 'v2_semantic',
+    name: 'Act 2 · Silent 100× Bug (v2.1)',
+    desc: 'Returns HTTP 200 with 4999 cents instead of 49.99',
+    hint: 'Click Pay $49.99 in Step 1 to trigger a fail-closed HTTP 422 block before charging.',
+    tone: 'red',
+  },
 ];
 
 const EXTRA_MODES: Array<{ mode: VendorMode; label: string }> = [
@@ -49,6 +73,7 @@ export function ChaosPanel({
   const doneCount = checklistRows.filter((item) => item.done).length;
   const pr1Locked = !hasPr1 && activeRules.length === 0;
   const pr2Locked = !hasPr1 && !hasPr2;
+  const selectedPrimary = PRIMARY_MODES.find((m) => m.mode === snapshot.vendorMode);
 
   return (
     <section className="card" aria-label="Vendor Chaos & Surgery">
@@ -64,6 +89,13 @@ export function ChaosPanel({
       <div className="mode-list" role="group" aria-label="Vendor simulation modes">
         {PRIMARY_MODES.map((m) => {
           const selected = snapshot.vendorMode === m.mode;
+          const badgeText = !selected
+            ? null
+            : m.mode === 'v2_semantic' && snapshot.trafficStats.blockedRequests > 0
+              ? 'BLOCKED'
+              : m.mode === 'v2_structural' && activeRules.length > 0
+                ? 'HEALED'
+                : 'ARMED';
           return (
             <button
               key={m.mode}
@@ -73,17 +105,24 @@ export function ChaosPanel({
               className={`mode-btn ${selected ? `selected-${m.tone}` : ''}`}
               onClick={() => onSetMode(m.mode)}
             >
-              <span className="mode-name">{selected ? '● ' : '○ '}{m.name}</span>
+              <span className="mode-top">
+                <span className="mode-name">{selected ? '● ' : '○ '}{m.name}</span>
+                {badgeText && <span className="mode-badge">{badgeText}</span>}
+              </span>
               <span className="mode-desc">{m.desc}</span>
             </button>
           );
         })}
       </div>
 
+      <div className="mode-hint">
+        {selectedPrimary?.hint ?? `Red-team fault "${snapshot.vendorMode}" armed — click Pay $49.99 in Step 1 to probe it.`}
+      </div>
+
       <details className="drawer">
         <summary className="drawer-summary">
           <span>Red-Team Fault Probes ({EXTRA_MODES.length})</span>
-          <span className="mono" style={{ fontSize: 11 }}>optional</span>
+          <span className="mono">optional</span>
         </summary>
         <div className="drawer-body btn-secondary-row">
           {EXTRA_MODES.map((m) => (
@@ -92,8 +131,7 @@ export function ChaosPanel({
               type="button"
               disabled={busy}
               aria-pressed={snapshot.vendorMode === m.mode}
-              className="btn-secondary"
-              style={snapshot.vendorMode === m.mode ? { borderColor: '#f59e0b', color: '#fde68a' } : undefined}
+              className={`btn-secondary ${snapshot.vendorMode === m.mode ? 'selected' : ''}`}
               onClick={() => onSetMode(m.mode)}
             >
               {m.label}
@@ -139,9 +177,9 @@ export function ChaosPanel({
       </div>
 
       <div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+        <div className="row-between" style={{ marginBottom: 6 }}>
           <div className="card-title">Live Proof Checklist</div>
-          <span className="mono tabular-nums" style={{ fontSize: 12, color: doneCount === 8 ? '#4edea3' : '#adc6ff' }}>
+          <span className="mono tabular-nums" style={{ fontSize: 12, color: doneCount === 8 ? 'var(--text-ok)' : 'var(--text-accent)' }}>
             {doneCount} / 8 verified
           </span>
         </div>

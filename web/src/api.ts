@@ -60,7 +60,7 @@ export const api = {
     const res = await fetch('/api/state', { headers: sessionHeaders() });
     return readJsonResponse<ControlPlaneSnapshot>(res);
   },
-  pay: (opts: { amount?: number; currency?: 'USD' | 'JPY'; callerVersion?: 'v1' | 'v2' }) =>
+  pay: (opts: { amount?: number; currency?: 'USD' | 'JPY'; phone?: string; callerVersion?: 'v1' | 'v2' }) =>
     postJson('/api/checkout/pay', opts, true),
   burst: (opts: { count: number; currency?: 'USD' | 'JPY'; callerVersion?: 'v1' | 'v2' }) =>
     postJson<{ sent: number; succeeded: number; shimmed: number; blocked: number; llmCallsUsed: number }>(

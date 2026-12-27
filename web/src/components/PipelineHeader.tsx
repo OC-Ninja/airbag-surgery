@@ -2,6 +2,8 @@ import type { ControlPlaneSnapshot, VendorMode } from '../types';
 
 interface Props {
   snapshot: ControlPlaneSnapshot;
+  onFocusCheckout: () => void;
+  onFocusInspector: () => void;
   onOpenSurgeryTab: () => void;
 }
 
@@ -47,7 +49,7 @@ function nextStepHint(snapshot: ControlPlaneSnapshot): { text: string; showSurge
   }
   if (snapshot.act === 'ACT_2_SEMANTIC_BLOCKED') {
     return {
-      text: 'Airbag blocked a silent HTTP-200 100× overcharge. Switch Vendor to Act 1 (Structural Break) or click Run Surgery PR #1.',
+      text: 'Airbag blocked an unsafe HTTP-200 semantic anomaly before settlement. Inspect the comparison below or switch Vendor to Act 1.',
       showSurgeryBtn: false,
     };
   }
@@ -57,7 +59,7 @@ function nextStepHint(snapshot: ControlPlaneSnapshot): { text: string; showSurge
       showSurgeryBtn: false,
     };
   }
-  if (snapshot.vendorMode === 'v2_structural' || snapshot.vendorMode === 'v2_semantic') {
+  if (snapshot.vendorMode !== 'v1' && snapshot.vendorMode !== 'v1_jpy') {
     return {
       text: 'Vendor drift armed! Click Pay $49.99 in Step 1 to see how Airbag responds in real time.',
       showSurgeryBtn: false,
@@ -69,20 +71,31 @@ function nextStepHint(snapshot: ControlPlaneSnapshot): { text: string; showSurge
   };
 }
 
-export function PipelineHeader({ snapshot, onOpenSurgeryTab }: Props) {
+function FlowArrow({ tone }: { tone: 'green' | 'amber' | 'red' | 'purple' }) {
+  return (
+    <span className={`pipeline-connector tone-${tone}`} aria-hidden="true">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M2 8h11" />
+        <path d="m9 4 4 4-4 4" />
+      </svg>
+    </span>
+  );
+}
+
+export function PipelineHeader({ snapshot, onFocusCheckout, onFocusInspector, onOpenSurgeryTab }: Props) {
   const vendor = vendorSummary(snapshot.vendorMode);
   const pr1 = snapshot.pullRequests.find((p) => p.phase === 'pr1_migrate');
   const pr2 = snapshot.pullRequests.find((p) => p.phase === 'pr2_delete_shim');
   const retired = snapshot.retiredRules.length > 0;
-  const proxyTone =
+  const proxyTone: 'green' | 'amber' | 'red' =
     snapshot.act === 'ACT_2_SEMANTIC_BLOCKED'
       ? 'red'
-      : snapshot.activeRules.length > 0
-        ? 'green'
-        : snapshot.proxyMode === 'shadow'
-          ? 'amber'
+      : snapshot.proxyMode === 'shadow'
+        ? 'amber'
+        : snapshot.activeRules.length > 0
+          ? 'green'
           : 'green';
-  const surgeryTone = retired ? 'green' : pr2 || pr1 ? 'purple' : 'amber';
+  const surgeryTone: 'green' | 'amber' | 'purple' = retired ? 'green' : pr2 || pr1 ? 'purple' : 'amber';
   const surgeryLabel = retired
     ? 'Shim Retired (0 Debt)'
     : pr2
@@ -92,45 +105,42 @@ export function PipelineHeader({ snapshot, onOpenSurgeryTab }: Props) {
         : snapshot.activeRules.length > 0
           ? 'PR #1 Ready to Generate'
           : 'Idle (No Drift Yet)';
-
   const guidance = nextStepHint(snapshot);
 
   return (
     <section className="pipeline-strip" aria-label="Live request flow pipeline">
-      <div className="pipeline-grid">
-        <div className="pipeline-node">
-          <div>
-            <div className="pipeline-step">1 · Caller App</div>
-            <div className="pipeline-meta tabular-nums">
-              {snapshot.lastResponse
-                ? `${snapshot.lastResponse.callerVersion} · HTTP ${snapshot.lastResponse.status}`
-                : 'Ready · $49.99 USD'}
-            </div>
-          </div>
-        </div>
+      <div className="pipeline-flow">
+        <button type="button" className="pipeline-node" onClick={onFocusCheckout}>
+          <span className="pipeline-step">1 · Caller App</span>
+          <span className="pipeline-meta tabular-nums">
+            {snapshot.lastResponse
+              ? `${snapshot.lastResponse.callerVersion} · HTTP ${snapshot.lastResponse.status}`
+              : 'Ready · $49.99 USD'}
+          </span>
+        </button>
 
-        <div className={`pipeline-node tone-${proxyTone}`}>
-          <div>
-            <div className="pipeline-step">2 · Airbag Proxy</div>
-            <div className="pipeline-meta tabular-nums">
-              {snapshot.proxyMode === 'shadow' ? 'Shadow' : 'Enforce'} · {snapshot.activeRules.length} shim(s) · 0 LLM
-            </div>
-          </div>
-        </div>
+        <FlowArrow tone={proxyTone} />
 
-        <div className={`pipeline-node tone-${vendor.tone}`}>
-          <div>
-            <div className="pipeline-step">3 · Vendor API</div>
-            <div className="pipeline-meta">{vendor.label}</div>
-          </div>
-        </div>
+        <button type="button" className={`pipeline-node tone-${proxyTone}`} onClick={onFocusInspector}>
+          <span className="pipeline-step">2 · Airbag Proxy</span>
+          <span className="pipeline-meta tabular-nums">
+            {snapshot.proxyMode === 'shadow' ? 'Shadow' : 'Enforce'} · {snapshot.activeRules.length} shim(s) · 0 LLM
+          </span>
+        </button>
 
-        <div className={`pipeline-node tone-${surgeryTone}`}>
-          <div>
-            <div className="pipeline-step">4 · Surgery PRs</div>
-            <div className="pipeline-meta">{surgeryLabel}</div>
-          </div>
-        </div>
+        <FlowArrow tone={vendor.tone} />
+
+        <button type="button" className={`pipeline-node tone-${vendor.tone}`} onClick={onFocusInspector}>
+          <span className="pipeline-step">3 · Vendor API</span>
+          <span className="pipeline-meta">{vendor.label}</span>
+        </button>
+
+        <FlowArrow tone={surgeryTone} />
+
+        <button type="button" className={`pipeline-node tone-${surgeryTone}`} onClick={onOpenSurgeryTab}>
+          <span className="pipeline-step">4 · Surgery PRs</span>
+          <span className="pipeline-meta">{surgeryLabel}</span>
+        </button>
       </div>
 
       <div className="next-step-bar" role="status" aria-live="polite">
