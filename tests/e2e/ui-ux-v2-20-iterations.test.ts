@@ -96,7 +96,8 @@ describe('UI/UX V2 — 20 Major Iterations (TDD Contracts)', () => {
   it('Iter 12: ControlPlanePanel surfaces live p99OverheadMs latency and dynamic baseline leaf count', () => {
     const cp = readWeb('components/ControlPlanePanel.tsx');
     expect(cp).toContain('p99OverheadMs');
-    expect(cp).toContain('Object.keys(baselineCohort.leaves).length');
+    expect(cp).toContain('leafCount');
+    expect(cp).toMatch(/Object\.(keys|entries)\(baselineCohort\.leaves\)/);
     expect(cp).not.toContain('Seeded from 50 USD (~$49.99) + 50 JPY');
   });
 
